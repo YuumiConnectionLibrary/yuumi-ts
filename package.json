@@ -1,0 +1,25 @@
+{
+  "name": "yuumi",
+  "version": "0.1.0",
+  "description": "TypeScript/Node.js SDK for the Yuumi IPC protocol v2",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-vm-modules node_modules/.bin/jest"
+  },
+  "keywords": ["ipc", "unix-socket", "protocol", "yuumi"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YuumiConnectionLibrary/yuumi-ts"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@types/node": "^20.0.0"
+  }
+}
