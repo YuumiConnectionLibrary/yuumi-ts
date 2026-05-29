@@ -1,14 +1,14 @@
 /**
- * yuumi-ts
- *
- * TypeScript/Node.js SDK for the Yuumi IPC protocol v2.
- * See https://github.com/YuumiConnectionLibrary/yuumi-spec for the wire format.
- *
- * Implementation pending.
+ * yuumi-ts — TypeScript/Node.js SDK for the Yuumi IPC protocol v2.
+ * See https://github.com/YuumiConnectionLibrary/yuumi-spec
  */
 
-// Planned exports — implementation pending
-export type { Client } from './client.js';
-export { Channel, Encoding, StatusCode } from './types.js';
+export { Client, connect } from './client.js';
+export { Diagnostic } from './diagnostic.js';
+export { buildHandshakePacket, buildFrame, encodePayload, decodePayload } from './protocol.js';
+export { resolveTransportAddress } from './transport.js';
+export {
+  Channel, Encoding, StatusCode, YuumiError,
+  MAGIC, PROTOCOL_VERSION, MAX_MESSAGE_SIZE, MAX_PIPE_NAME_BYTES,
+} from './types.js';
 export type { ReconnectPolicy, MessageHandler, HeartbeatHandler, ErrorHandler } from './types.js';
-export { connect } from './client.js';
