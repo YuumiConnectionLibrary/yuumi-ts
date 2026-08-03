@@ -1,14 +1,23 @@
 {
   "name": "yuumi",
   "version": "0.1.0",
-  "description": "TypeScript/Node.js SDK for the Yuumi IPC protocol v2",
+  "description": "TypeScript/Node.js Engine SDK for the Yuumi local IPC protocol",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "scripts": {
-    "build": "tsc",
-    "test": "jest"
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
-  "keywords": ["ipc", "unix-socket", "protocol", "yuumi"],
+  "files": ["dist"],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test tests/*.test.js"
+  },
+  "keywords": ["ipc", "named-pipe", "unix-socket", "engine", "yuumi"],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -20,9 +29,6 @@
   },
   "devDependencies": {
     "typescript": "^5.4.0",
-    "@types/node": "^20.0.0",
-    "jest": "^29.0.0",
-    "ts-jest": "^29.0.0",
-    "@types/jest": "^29.0.0"
+    "@types/node": "^20.0.0"
   }
 }

@@ -1,80 +1,139 @@
 # yuumi-ts
 
-> **Work in progress** — TypeScript/Node.js SDK for the [Yuumi IPC protocol](https://github.com/YuumiConnectionLibrary/yuumi-spec).
+`yuumi-ts` is the TypeScript/Node.js Engine SDK for Yuumi wire protocol
+version `1`. The Go application is the only client and owns the local
+listener. A TypeScript engine derives the same address and performs one
+explicit outbound connection.
 
-## Planned API
-
-```typescript
-import { connect, Channel } from 'yuumi';
-
-const client = await connect('my-service');
-
-client.onMessage((data, channel) => {
-  console.log(`received on ${Channel[channel]}:`, data);
-});
-
-client.onHeartbeat((ts) => console.log('heartbeat ts=', ts));
-client.onError((err) => console.error('error:', err));
-
-client.listen();
-
-await client.send({ status: 'ready' }, Channel.Command);
-const [data, channel] = await client.receive();
-console.log(data, channel);
-
-await client.close();
-```
-
-## Planned reconnect policy
-
-```typescript
-import { connect, ReconnectPolicy } from 'yuumi';
-
-const client = await connect('my-service', {
-  maxAttempts: 5,
-  initialDelay: 0.1,
-  maxDelay: 2.0,
-  jitter: 0.10,
-} satisfies ReconnectPolicy);
-```
-
-## Planned API surface
-
-| Symbol | Description |
-|---|---|
-| `connect(pipeName, policy?)` | Dial, handshake, return `Client` |
-| `client.send(data, channel)` | Encode and send a data frame |
-| `client.receive()` | Read one frame → `[data, Channel]` |
-| `client.listen()` | Start background read loop |
-| `client.onMessage(fn)` | `fn(data, channel)` |
-| `client.onHeartbeat(fn)` | `fn(ts: number)` |
-| `client.onError(fn)` | `fn(err: Error)` |
-| `client.close()` | Graceful shutdown |
-| `ReconnectPolicy` | Backoff config: `maxAttempts`, `initialDelay`, `maxDelay`, `jitter` |
-
-## Channels
-
-| Constant | Value | Purpose |
-|---|---|---|
-| `Channel.Control` | `0` | Heartbeat, lifecycle |
-| `Channel.Command` | `1` | Commands |
-| `Channel.Log` | `2` | Log output |
-| `Channel.Data` | `3` | Application payload |
-
-## Planned dependencies
-
-- [`@msgpack/msgpack`](https://github.com/msgpack/msgpack-javascript) — MsgPack encoding
-- Node.js `net` built-in — Unix domain socket I/O
+The SDK does not expose a listener, client, Runner, process launcher,
+reconnection policy, or application payload schema.
 
 ## Requirements
 
-- Node.js 20+
-- TypeScript 5.4+
+- Node.js 20 or newer
+- Go 1.24 or newer only for the real cross-SDK integration test
+- Linux, macOS, or Windows
+- `@msgpack/msgpack`, the only runtime dependency
 
-## Wire protocol
+Windows uses a byte-stream Named Pipe. Linux and macOS use a Unix domain stream
+socket. Both are dialed through Node's standard `net.createConnection` API;
+there is no TCP fallback, native addon, precompiled binary, or install-time
+native build.
 
-See [yuumi-spec](https://github.com/YuumiConnectionLibrary/yuumi-spec) for the canonical wire format and conformance test vectors.
+## Install
 
-## Issues
+```bash
+npm install yuumi
+```
 
-Questions or design suggestions? [Open an issue](https://github.com/YuumiConnectionLibrary/yuumi-ts/issues).
+## Engine example
+
+```ts
+import { Channel, Engine, EngineConfig } from "yuumi";
+
+const engine = new Engine(new EngineConfig(
+  "example",
+  "0123456789abcdef0123456789abcdef",
+));
+
+engine.onSessionConnected((session) => {
+  console.log(`connected: ${session.sessionId} epoch=${session.epoch}`);
+});
+
+engine.onMessage(async (event) => {
+  if (event.responder !== undefined) {
+    await event.responder.respond({ ok: true });
+    return;
+  }
+  await engine.send(Channel.Data, { observed: event.payload });
+});
+
+engine.onError((error) => {
+  console.error(`${error.kind}: ${error.cause}`);
+});
+
+engine.onSessionDisconnected((event) => {
+  console.log(`disconnected: ${event.terminal.reason}`);
+});
+
+try {
+  await engine.connect();
+  await runApplicationLoop();
+} finally {
+  await engine.close();
+}
+```
+
+`connect()` performs one dial and handshake attempt and never retries.
+After disconnect, the same object returns to `idle`; a new session requires a
+new application call to `connect()`.
+
+Applications may send only `Channel.Log` and `Channel.Data`. A responder is
+available only on correlated input, is single-use and epoch-bound, and always
+writes its correlated response on `Channel.Data`.
+
+## Configuration
+
+`EngineConfig` requires an endpoint name and a 32-character lowercase
+hexadecimal token. Defaults are:
+
+- MessagePack preferred over JSON;
+- `CAP_CORRELATION` enabled;
+- 10-second complete dial and handshake timeout;
+- bounded application queue capacity of 64;
+- heartbeat every 30 seconds with a three-interval miss limit;
+- fragment expiry after 15 seconds and at most 16 active sequences.
+
+Durations are milliseconds. `heartbeat.disabled` is the explicit opt-out.
+`expectedGoPid` is an optional check of the PID carried by the handshake; zero
+is distinct from absence.
+
+The canonical address is:
+
+```text
+Windows: \\.\pipe\yuumi-<endpointName>-<token>
+Unix:   <os-temp-dir>/yuumi-<first-32-hex-of-SHA-256>.sock
+```
+
+The Unix digest input is the exact UTF-8 byte sequence
+`yuumi NUL endpointName NUL token`. The temporary directory comes from
+`os.tmpdir()`. macOS rejects a pathname longer than 103 encoded bytes before
+dialing; addresses are never truncated or relocated.
+
+## Event loop and backpressure
+
+Socket reads, frame parsing, heartbeat, writes, and close never await
+application handlers. Application events use a bounded logical queue and are
+delivered in order without overlapping handlers. Each callback begins in a
+separate `setImmediate` turn, and a returned Promise is awaited only by the
+application dispatcher.
+
+If the configured queue is full, the session closes terminally. Already
+accepted events drain in order, followed by the reserved `backpressure` error
+and disconnected event. Callback throws and rejections become observable
+`application` errors.
+
+A synchronous CPU-bound callback still blocks JavaScript's single event-loop
+thread. The SDK cannot provide thread isolation; applications that need it
+must move CPU work to worker threads.
+
+`close()` is idempotent. It cancels a connecting attempt, closes the socket,
+stops timers, rejects new work, invalidates responders, and clears
+fragment/session state. It does not wait for a user-owned callback Promise that
+cannot be cancelled by JavaScript.
+
+## Protocol and conformance
+
+The suite implements the 25 canonical Engine cases and consumes the frozen
+vectors from [`yuumi-spec/test-vectors`](../yuumi-spec/test-vectors). It also
+builds a temporary Go helper and connects the public Go listener to the public
+TypeScript engine on the platform-native transport.
+
+```bash
+npm run typecheck
+npm test
+```
+
+The authoritative contracts are
+[`ENGINE_API.md`](../yuumi-spec/ENGINE_API.md) and
+[`PROTOCOL.md`](../yuumi-spec/PROTOCOL.md).
