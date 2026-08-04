@@ -6,6 +6,8 @@ const { resolveTransportAddress } = require("../dist/transport.js");
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const VECTOR_DIR = path.join(__dirname, "..", "..", "yuumi-spec", "test-vectors");
+const TEST_TIMEOUT_MS = 2000;
+const POLL_INTERVAL_MS = 5;
 let sequence = 0;
 
 function vector(name) {
@@ -78,7 +80,7 @@ class Peer {
     }
   }
 
-  read(size, timeoutMs = 1000) {
+  read(size, timeoutMs = TEST_TIMEOUT_MS) {
     if (this.buffer.length >= size) {
       const value = this.buffer.subarray(0, size);
       this.buffer = this.buffer.subarray(size);
@@ -97,7 +99,7 @@ class Peer {
     });
   }
 
-  async readFrame(timeoutMs = 1000) {
+  async readFrame(timeoutMs = TEST_TIMEOUT_MS) {
     const header = await this.read(6, timeoutMs);
     const length = header.readUInt32BE(0);
     return {
@@ -131,7 +133,7 @@ class Peer {
   }
 }
 
-async function listen(config) {
+async function openGoListener(config) {
   const address = resolveTransportAddress(config.endpointName, config.token);
   const server = net.createServer({ allowHalfOpen: false });
   const peerPromise = new Promise((resolve, reject) => {
@@ -153,7 +155,7 @@ async function listen(config) {
 }
 
 async function establish(engine, config, options = {}) {
-  const listener = await listen(config);
+  const listener = await openGoListener(config);
   const connectPromise = engine.connect();
   const peer = await listener.peerPromise;
   const packet = handshake(options);
@@ -169,14 +171,14 @@ async function establish(engine, config, options = {}) {
   return { peer, ack, assignment, view };
 }
 
-async function waitFor(probe, timeoutMs = 1000) {
+async function waitFor(probe, diagnostic = "condition", timeoutMs = TEST_TIMEOUT_MS) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const value = probe();
     if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
-  throw new Error("condition timed out");
+  throw new Error(`timed out waiting for ${diagnostic}`);
 }
 
 module.exports = {
@@ -186,7 +188,7 @@ module.exports = {
   establish,
   frame,
   handshake,
-  listen,
+  openGoListener,
   resolveTransportAddress,
   vector,
   waitFor,

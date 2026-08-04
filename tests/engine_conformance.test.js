@@ -6,7 +6,7 @@ const test = require("node:test");
 const yuumi = require("../dist/index.js");
 const { encodePayload } = require("../dist/encoding.js");
 const {
-  TOKEN, endpoint, establish, frame, handshake, listen,
+  TOKEN, endpoint, establish, frame, handshake, openGoListener,
   resolveTransportAddress, vector, waitFor,
 } = require("./testkit.js");
 
@@ -121,7 +121,7 @@ test("EC-005 handshake is exact and invalid input writes nothing", async () => {
     [handshake({ encodings: 0 }), yuumi.StatusCode.ErrEncodingUnsupported],
   ]) {
     const item = engine();
-    const listener = await listen(item.value);
+    const listener = await openGoListener(item.value);
     const attempt = item.engine.connect();
     const peer = await listener.peerPromise;
     await peer.write(packet);
@@ -152,7 +152,7 @@ test("EC-007 ACK and assignment establish in exact order", async (t) => {
 
 test("EC-008 establishment write failure creates no session", async () => {
   const item = engine();
-  const listener = await listen(item.value);
+  const listener = await openGoListener(item.value);
   const attempt = item.engine.connect();
   const peer = await listener.peerPromise;
   peer.socket.destroy();
@@ -164,7 +164,7 @@ test("EC-008 establishment write failure creates no session", async () => {
 
 test("EC-009 duplicate connect is rejected by state", async (t) => {
   const item = engine();
-  const listener = await listen(item.value);
+  const listener = await openGoListener(item.value);
   const first = item.engine.connect();
   await assert.rejects(item.engine.connect(), (error) => error.kind === yuumi.ErrorKind.State);
   const peer = await listener.peerPromise;
@@ -199,7 +199,10 @@ test("EC-011 frames and oversize bounds are exact", { timeout: 5000 }, async (t)
   await item.peer.write(vector("frame_oversized.bin"));
   const control = await item.peer.readFrame();
   assert.equal(decodeJson(control).code, yuumi.StatusCode.ErrPayloadTooLarge);
-  assert.equal((await waitFor(() => errors[0])).kind, yuumi.ErrorKind.Protocol);
+  assert.equal(
+    (await waitFor(() => errors[0], "EC-011 protocol diagnostic")).kind,
+    yuumi.ErrorKind.Protocol,
+  );
   await assert.rejects(item.peer.read(1));
 });
 
@@ -224,10 +227,16 @@ test("EC-013 fragmentation is bounded and epoch-local", async (t) => {
   item.engine.onError((error) => errors.push(error));
   await item.peer.write(vector("frame_fragment_first.bin"));
   await item.peer.write(vector("frame_fragment_last.bin"));
-  assert.equal((await waitFor(() => messages[0])).payload, "Hello World");
+  assert.equal(
+    (await waitFor(() => messages[0], "EC-013 fragmented message")).payload,
+    "Hello World",
+  );
   await item.peer.write(vector("frame_fragment_first.bin"));
   assert.equal(
-    (await waitFor(() => errors.find((error) => error.status === yuumi.StatusCode.ErrFragmentTimeout))).kind,
+    (await waitFor(
+      () => errors.find((error) => error.status === yuumi.StatusCode.ErrFragmentTimeout),
+      "EC-013 fragment timeout",
+    )).kind,
     yuumi.ErrorKind.Timeout,
   );
 });
@@ -241,7 +250,7 @@ test("EC-014 responder uses Data, repeats ID, and is single-use", async (t) => {
     received = event;
   });
   await item.peer.write(vector("frame_correlated_request.bin"));
-  const event = await waitFor(() => received);
+  const event = await waitFor(() => received, "EC-014 correlated responder");
   await event.responder.respond({ ok: true });
   const response = await item.peer.readFrame();
   assert.equal(response.channel, yuumi.Channel.Data);
@@ -299,7 +308,7 @@ test("EC-017 IPC progresses independently of slow handlers", async (t) => {
     await blocked;
   });
   await item.peer.write(vector("frame_channel_command.bin"));
-  await waitFor(() => started);
+  await waitFor(() => started, "EC-017 slow handler barrier");
   await item.peer.write(vector("control_ping.bin"));
   assert.deepEqual(decodeJson(await item.peer.readFrame()), { type: "pong", seq: 1 });
   const send = item.engine.send(yuumi.Channel.Data, { while: "blocked" });
@@ -330,9 +339,12 @@ test("EC-018 backpressure is terminal and reserved events drain last", async (t)
       Buffer.from(JSON.stringify({ n })),
     )).catch(() => {});
   }
-  await waitFor(() => item.peer.closed);
+  await waitFor(() => item.peer.closed, "EC-018 peer close");
   release();
-  await waitFor(() => order.includes(yuumi.DisconnectReason.Backpressure));
+  await waitFor(
+    () => order.includes(yuumi.DisconnectReason.Backpressure),
+    "EC-018 reserved terminal events",
+  );
   assert.deepEqual(order, [
     1,
     2,
@@ -359,10 +371,13 @@ test("EC-019 callback rejection is observable and callbacks use separate turns",
     vector("frame_channel_command.bin"),
   ]));
   assert.equal(
-    (await waitFor(() => errors.find((error) => error.kind === yuumi.ErrorKind.Application))).cause,
+    (await waitFor(
+      () => errors.find((error) => error.kind === yuumi.ErrorKind.Application),
+      "EC-019 application diagnostic",
+    )).cause,
     "handler rejected",
   );
-  await waitFor(() => turns.length === 2);
+  await waitFor(() => turns.length === 2, "EC-019 callback turns");
   assert.deepEqual(turns, [1, 2]);
 });
 
@@ -371,9 +386,12 @@ test("EC-020 disconnect clears session state before idle", async (t) => {
   const disconnected = [];
   item.engine.onSessionDisconnected((event) => disconnected.push(event));
   await item.peer.close();
-  await waitFor(() => item.engine.state === "idle");
+  await waitFor(() => item.engine.state === "idle", "EC-020 idle state");
   assert.equal(item.engine.session, undefined);
-  assert.equal((await waitFor(() => disconnected[0])).terminal.reason, yuumi.DisconnectReason.PeerClose);
+  assert.equal(
+    (await waitFor(() => disconnected[0], "EC-020 disconnect event")).terminal.reason,
+    yuumi.DisconnectReason.PeerClose,
+  );
 });
 
 test("EC-021 replacement epoch rejects stale responder authority", async (t) => {
@@ -385,9 +403,9 @@ test("EC-021 replacement epoch rejects stale responder authority", async (t) => 
     oldResponder = event.responder;
   });
   await item.peer.write(vector("frame_correlated_request.bin"));
-  await waitFor(() => oldResponder);
+  await waitFor(() => oldResponder, "EC-021 stale responder capture");
   await item.peer.close();
-  await waitFor(() => item.engine.state === "idle");
+  await waitFor(() => item.engine.state === "idle", "EC-021 replacement idle state");
   const replacement = await establish(item.engine, item.value, { encodings: 1, capabilities: 1 });
   assert.ok(replacement.view.epoch > item.view.epoch);
   await assert.rejects(
@@ -427,7 +445,7 @@ test("EC-024 environment adapter is explicitly absent", () => {
 
 test("EC-025 cleanup and Node runtime constraints hold", async () => {
   const item = engine({ connectTimeoutMs: 5000 });
-  const listener = await listen(item.value);
+  const listener = await openGoListener(item.value);
   const connecting = item.engine.connect();
   await listener.peerPromise;
   const close = item.engine.close();
