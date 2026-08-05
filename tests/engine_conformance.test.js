@@ -217,21 +217,25 @@ test("EC-012 malformed frames never partially deliver", async (t) => {
 });
 
 test("EC-013 fragmentation is bounded and epoch-local", async (t) => {
-  const item = await connected(t, {
+  const valid = await connected(t, {
     supportedEncodings: [yuumi.Encoding.Json],
-    fragmentation: { timeoutMs: 20 },
   }, { encodings: 1 });
   const messages = [];
-  const errors = [];
-  item.engine.onMessage((event) => messages.push(event));
-  item.engine.onError((error) => errors.push(error));
-  await item.peer.write(vector("frame_fragment_first.bin"));
-  await item.peer.write(vector("frame_fragment_last.bin"));
+  valid.engine.onMessage((event) => messages.push(event));
+  await valid.peer.write(vector("frame_fragment_first.bin"));
+  await valid.peer.write(vector("frame_fragment_last.bin"));
   assert.equal(
     (await waitFor(() => messages[0], "EC-013 fragmented message")).payload,
     "Hello World",
   );
-  await item.peer.write(vector("frame_fragment_first.bin"));
+
+  const expiring = await connected(t, {
+    supportedEncodings: [yuumi.Encoding.Json],
+    fragmentation: { timeoutMs: 20 },
+  }, { encodings: 1 });
+  const errors = [];
+  expiring.engine.onError((error) => errors.push(error));
+  await expiring.peer.write(vector("frame_fragment_first.bin"));
   assert.equal(
     (await waitFor(
       () => errors.find((error) => error.status === yuumi.StatusCode.ErrFragmentTimeout),

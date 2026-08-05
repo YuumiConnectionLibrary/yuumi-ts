@@ -126,12 +126,22 @@ cannot be cancelled by JavaScript.
 
 The suite implements the 25 canonical Engine cases and consumes the frozen
 vectors from [`yuumi-spec/test-vectors`](../yuumi-spec/test-vectors). It also
-builds a temporary Go helper and connects the public Go listener to the public
-TypeScript engine on the platform-native transport.
+starts the private TypeScript fixture and delegates the common end-to-end
+scenarios to the tagged Go driver over the platform-native transport. Files
+under tests/ are excluded from the published package.
 
 ```bash
 npm run typecheck
 npm test
+```
+
+On WSL, the repository can install the pinned native Linux Node.js LTS archive
+under the ignored `.tools/` directory, verify its checksum, install dependencies
+in an isolated WSL workspace and run the complete suite, including the real
+Go-to-TypeScript cell. The Windows `node_modules/` directory is left untouched:
+
+```bash
+bash scripts/verify-wsl.sh
 ```
 
 The authoritative contracts are
