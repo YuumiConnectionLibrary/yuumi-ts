@@ -23,12 +23,12 @@
     "type": "git",
     "url": "https://github.com/YuumiConnectionLibrary/yuumi-ts"
   },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=24" },
   "dependencies": {
     "@msgpack/msgpack": "^3.0.0"
   },
   "devDependencies": {
     "typescript": "^5.4.0",
-    "@types/node": "^20.0.0"
+    "@types/node": "^24.0.0"
   }
 }

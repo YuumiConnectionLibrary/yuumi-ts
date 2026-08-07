@@ -11,7 +11,7 @@ test("real Go listener and TypeScript engine pass the canonical interop scenario
     engine: "typescript",
   });
   execFileSync("go", [
-    "test", "-tags=interop", "-run", "^TestGoEngineInterop$", "-count=1", "-timeout", "150s",
+    "test", "-v", "-tags=interop", "-run", "^TestGoEngineInterop$", "-count=1", "-timeout", "150s",
   ], {
     cwd: path.resolve(__dirname, "..", "..", "Yuumi"),
     env: { ...process.env, YUUMI_INTEROP_COMMAND: command },

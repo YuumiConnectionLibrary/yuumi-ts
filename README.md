@@ -10,8 +10,8 @@ reconnection policy, or application payload schema.
 
 ## Requirements
 
-- Node.js 20 or newer
-- Go 1.24 or newer only for the real cross-SDK integration test
+- Node.js 24 LTS or newer
+- Current stable Go only for the real cross-SDK integration test
 - Linux, macOS, or Windows
 - `@msgpack/msgpack`, the only runtime dependency
 
@@ -147,3 +147,6 @@ bash scripts/verify-wsl.sh
 The authoritative contracts are
 [`ENGINE_API.md`](../yuumi-spec/ENGINE_API.md) and
 [`PROTOCOL.md`](../yuumi-spec/PROTOCOL.md).
+
+The required CI matrix, immutable spec pin, artifacts, timeout, cleanup, and
+local equivalents are documented in [`CI.md`](CI.md).
